@@ -41,8 +41,8 @@ const client = new Client({
             console.log("[SYSTEM] Initial news sync complete. Monitoring for new updates...");
         }, 5000);
 
-        // 30-second interval for news updates
-        setInterval(() => broadcastNews(client), 30 * 1000);
+        // 15-minute interval for news updates
+        setInterval(() => broadcastNews(client), 15 * 60 * 1000);
 
     } catch (error) {
         console.error("Initialization error:", error);
