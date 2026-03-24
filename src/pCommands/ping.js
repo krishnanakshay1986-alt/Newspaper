@@ -1,10 +1,17 @@
-const { EmbedBuilder } = require('discord.js');
+const {
+    MessageFlags,
+    ContainerBuilder,
+    TextDisplayBuilder,
+    SeparatorBuilder,
+    ThumbnailBuilder,
+    SectionBuilder,
+} = require('discord.js');
 
 module.exports = {
     name: 'ping',
     description: 'Check latency',
     async execute(message, args, client) {
-        const sent = await message.channel.send('Pinging...');
+        const sent = await message.channel.send('...');
         const responseTime = sent.createdTimestamp - message.createdTimestamp;
         const apiLatency = Math.round(client.ws.ping);
 
@@ -23,16 +30,32 @@ module.exports = {
             dbLatency = 'Error';
         }
 
-        const embed = new EmbedBuilder()
-            .setColor(0xFFF4B1)
-            .setTitle('Pinged!')
-            .addFields(
-                { name: 'Response Time', value: `\`${responseTime}ms\``, inline: true },
-                { name: 'API Latency', value: `\`${apiLatency}ms\``, inline: true },
-                { name: 'Database Latency', value: `\`${dbLatency}\``, inline: true }
-            )
-            .setThumbnail(client.user.displayAvatarURL({ size: 256 }));
+        const botAvatar = client.user.displayAvatarURL({ format: 'png', size: 1024 });
 
-        await sent.edit({ content: null, embeds: [embed] });
+        const container = new ContainerBuilder()
+            .setAccentColor(0xFFF4B1)
+            .addTextDisplayComponents(
+                new TextDisplayBuilder().setContent('## Pinged 👾')
+            )
+            .addSeparatorComponents(
+                new SeparatorBuilder().setDivider(true)
+            )
+            .addSectionComponents(
+                new SectionBuilder()
+                    .setThumbnailAccessory(new ThumbnailBuilder().setURL(botAvatar))
+                    .addTextDisplayComponents(
+                        new TextDisplayBuilder().setContent(
+                            `**Response Time:** \`${responseTime}ms\`\n` +
+                            `**API Latency:** \`${apiLatency}ms\`\n` +
+                            `**Database Latency:** \`${dbLatency}\``
+                        )
+                    )
+            );
+
+        await sent.edit({
+            content: null,
+            flags: MessageFlags.IsComponentsV2,
+            components: [container],
+        });
     }
 };
