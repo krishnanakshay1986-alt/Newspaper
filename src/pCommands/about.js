@@ -62,7 +62,7 @@ module.exports = {
                     new SectionBuilder()
                         .addTextDisplayComponents(
                             new TextDisplayBuilder().setContent(
-                                '**Pathram is your server's dedicated real-time newspaper, delivering trusted Kerala and global news directly into Discord channels.**'
+                                "**Pathram is your server's dedicated real-time newspaper, delivering trusted Kerala and global news directly into Discord channels.**"
                             )
                         )
                         .setThumbnailAccessory(

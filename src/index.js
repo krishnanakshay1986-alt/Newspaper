@@ -4,14 +4,18 @@ const {
     GatewayIntentBits
 } = require('discord.js');
 
-const keep_alive = require('./keep_alive.js');
-const { db, init: initDb } = require('./src/Database/sqlite');
-const { loadCommands } = require('./src/Handlers/commandHandler');
-const { loadEvents } = require('./src/Handlers/eventHandler');
-const { broadcastNews } = require('./src/Service/News');
+const keep_alive = require('./Service/keep_alive.js');
+const { db, init: initDb } = require('./Database/sqlite');
+const { loadCommands } = require('./Handlers/commandHandler');
+const { loadEvents } = require('./Handlers/eventHandler');
+const { broadcastNews } = require('./Service/News');
 
 const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+    intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent
+    ]
 });
 
 (async () => {
@@ -35,7 +39,7 @@ const client = new Client({
             await broadcastNews(client);
             client._initialNewsFetch = false;
             console.log("[SYSTEM] Initial news sync complete. Monitoring for new updates...");
-        }, 5000); 
+        }, 5000);
 
         // 30-second interval for news updates
         setInterval(() => broadcastNews(client), 30 * 1000);
