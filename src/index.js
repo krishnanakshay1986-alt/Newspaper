@@ -40,7 +40,7 @@ const client = new Client({
         }, 5000);
 
         // Send news every 15 minutes
-        setInterval(() => broadcastNews(client, false), 15 * 60 * 1000);
+        setInterval(() => broadcastNews(client), 15 * 60 * 1000);
 
     } catch (error) {
         console.error("Initialization error:", error);
