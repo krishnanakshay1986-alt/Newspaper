@@ -32,8 +32,6 @@ let fetch;
     fetch = (await import('node-fetch')).default;
 })();
 
-const sessionGuids = new Set();
-
 function extractNewsImage(item) {
     const defaultImg = "https://i.ibb.co/FbTJztSb/pathram.gif";
     let imgUrl = null;
@@ -54,16 +52,16 @@ function extractNewsImage(item) {
 }
 
 function createContainer(title, thumbnail, content, isFullText = false) {
-    const safeThumbnail = (typeof thumbnail === 'string' && thumbnail.length > 5) 
-        ? thumbnail 
+    const safeThumbnail = (typeof thumbnail === 'string' && thumbnail.length > 5)
+        ? thumbnail
         : "https://i.ibb.co/FbTJztSb/pathram.gif";
 
     const container = new ContainerBuilder()
         .setAccentColor(0xFFF4B1)
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(isFullText ? "## 📖 Full News" : "## 📰 Pathram News"))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(isFullText ? "## Full News" : "## Pathram News"))
         .addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small))
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**${title || "News Updates"}**`))
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(content || "No Description available")) 
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(content || "No description available"))
         .addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
 
     if (safeThumbnail) {
@@ -90,116 +88,96 @@ function cleanText(text) {
     return he.decode(cleaned).replace(/<[^>]*>/g, '').replace(/[ \t]+/g, ' ').trim();
 }
 
-async function broadcastNews(client) {
+function isArticleSent(title) {
+    return new Promise((resolve) => {
+        db.get("SELECT news_id FROM news_articles WHERE title = ?", [title], (err, row) => {
+            resolve(!err && !!row);
+        });
+    });
+}
+
+async function sendToAllChannels(client, item) {
+    const rawText = cleanText(item.contentEncoded || item.descriptionText || "");
+    const shortBody = rawText.length > 300 ? rawText.slice(0, 300) + "..." : rawText;
+    const newsId = Date.now().toString() + Math.floor(Math.random() * 1000);
+    const imgUrl = extractNewsImage(item);
+
+    db.run(
+        "INSERT INTO news_articles (news_id, title, full_text, image_url, created_at) VALUES (?, ?, ?, ?, ?)",
+        [newsId, item.title, rawText, imgUrl, Math.floor(Date.now() / 1000)]
+    );
+    db.run("UPDATE stats SET total_sent = total_sent + 1 WHERE id = 1");
+
+    db.all("SELECT channel_id FROM settings", async (_, rows) => {
+        if (!rows || rows.length === 0) return;
+
+        for (const r of rows) {
+            const channel = client.channels.cache.get(r.channel_id) ||
+                            await client.channels.fetch(r.channel_id).catch(() => null);
+            if (!channel) continue;
+
+            const container = createContainer(item.title, imgUrl, shortBody);
+            container.addActionRowComponents(
+                new ActionRowBuilder().addComponents(
+                    new ButtonBuilder()
+                        .setCustomId(`expand_${newsId}`)
+                        .setLabel("Read Full News")
+                        .setStyle(ButtonStyle.Primary)
+                )
+            );
+
+            await channel.send({
+                flags: MessageFlags.IsComponentsV2,
+                components: [container]
+            }).catch(() => {});
+        }
+    });
+}
+
+async function broadcastNews(client, markOnly = false) {
     if (!fetch) return;
 
-    console.log(`[${new Date().toLocaleTimeString()}] 🔎 Checking for news updates...`);
+    console.log(`[${new Date().toLocaleTimeString()}] Fetching news...`);
 
     for (const url of RSS_SOURCES) {
         try {
-            const res = await fetch(url, { 
-                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36' } 
+            const res = await fetch(url, {
+                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
             });
 
-            if (!res.ok) {
-                console.error(`[HTTP Error] ${url} returned status ${res.status}`);
-                continue;
-            }
+            if (!res.ok) { console.error(`[HTTP Error] ${url} → ${res.status}`); continue; }
 
             const rawBody = await res.text();
             const trimmedBody = rawBody.trim();
-            
-            if (trimmedBody.startsWith('{')) {
-                console.error(`[Feed Error] ${url} returned JSON instead of XML.`);
-                continue;
-            }
 
-            if (!trimmedBody.startsWith('<')) {
-                console.error(`[Feed Error] ${url} returned non-XML content: ${trimmedBody.slice(0, 100)}`);
-                continue;
-            }
+            if (!trimmedBody.startsWith('<')) { console.error(`[Feed Error] Non-XML response from ${url}`); continue; }
+
             const feed = await parser.parseString(trimmedBody);
-
             if (!feed.items?.length) continue;
 
-            // Reverse items to process oldest first to maintain chronological order
+            // Oldest first
             const items = feed.items.slice().reverse();
 
             for (const item of items) {
-                const currentGuid = item.guid || item.link || item.title;
+                const alreadySent = await isArticleSent(item.title);
+                if (alreadySent) continue;
 
-                if (sessionGuids.has(currentGuid)) continue;
-
-                const isProcessed = await new Promise((resolve) => {
-                    db.get("SELECT news_id FROM news_articles WHERE title = ?", [item.title], (err, row) => {
-                        if (err) {
-                            console.error("DB Error in isProcessed:", err);
-                            return resolve(false);
-                        }
-                        resolve(!!row);
-                    });
-                });
-
-                if (isProcessed) {
-                    sessionGuids.add(currentGuid);
-                    continue;
+                if (markOnly) {
+                    // On startup: mark existing articles as seen without sending
+                    const newsId = Date.now().toString() + Math.floor(Math.random() * 1000);
+                    const rawText = cleanText(item.contentEncoded || item.descriptionText || "");
+                    const imgUrl = extractNewsImage(item);
+                    db.run(
+                        "INSERT OR IGNORE INTO news_articles (news_id, title, full_text, image_url, created_at) VALUES (?, ?, ?, ?, ?)",
+                        [newsId, item.title, rawText, imgUrl, Math.floor(Date.now() / 1000)]
+                    );
+                } else {
+                    console.log(`[SENDING] ${item.title}`);
+                    await sendToAllChannels(client, item);
                 }
-
-                // If this is the initial startup fetch, just mark everything as seen
-                if (client._initialNewsFetch) {
-                    sessionGuids.add(currentGuid);
-                    continue;
-                }
-
-                sessionGuids.add(currentGuid); 
-                console.log(`[NEW ARTICLE] Sending: ${item.title}`);
-
-                const rawText = cleanText(item.contentEncoded || item.descriptionText || "");
-                const shortBody = rawText.length > 300 ? rawText.slice(0, 300) + "..." : rawText;
-                const newsId = Date.now().toString() + Math.floor(Math.random() * 1000);
-                const imgUrl = extractNewsImage(item);
-
-                db.run(
-                    "INSERT INTO news_articles (news_id, title, full_text, image_url, created_at) VALUES (?, ?, ?, ?, ?)",
-                    [newsId, item.title, rawText, imgUrl, Math.floor(Date.now() / 1000)]
-                );
-                
-                // Update total_sent in stats
-                db.run("UPDATE stats SET total_sent = total_sent + 1 WHERE id = 1");
-
-                sessionGuids.add(currentGuid);
-
-                const sendNews = async () => {
-                    db.all("SELECT channel_id FROM settings", async (_, rows) => {
-                        if (!rows) return;
-                        for (const r of rows) {
-                            const channel = client.channels.cache.get(r.channel_id) || 
-                                           await client.channels.fetch(r.channel_id).catch(() => null);
-
-                            if (!channel) continue;
-
-                            const container = createContainer(item.title, imgUrl, shortBody);
-                            container.addActionRowComponents(
-                                new ActionRowBuilder().addComponents(
-                                    new ButtonBuilder()
-                                        .setCustomId(`expand_${newsId}`)
-                                        .setLabel("Read Full News")
-                                        .setStyle(ButtonStyle.Primary)
-                                )
-                            );
-
-                            await channel.send({ 
-                                flags: MessageFlags.IsComponentsV2, 
-                                components: [container] 
-                            }).catch(() => {});
-                        }
-                    });
-                };
-                sendNews();
             }
-        } catch (err) { 
-            console.error(`[Feed Error] Failed to parse: ${url}`);
-            console.error(`Reason: ${err.message}`);
+        } catch (err) {
+            console.error(`[Feed Error] ${url} → ${err.message}`);
         }
     }
 }
