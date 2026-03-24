@@ -113,8 +113,14 @@ async function sendToAllChannels(client, item) {
 
         for (const r of rows) {
             const channel = client.channels.cache.get(r.channel_id) ||
-                            await client.channels.fetch(r.channel_id).catch(() => null);
-            if (!channel) continue;
+                            await client.channels.fetch(r.channel_id).catch((err) => {
+                                console.error(`[CHANNEL ERROR] Cannot fetch ${r.channel_id}: ${err.message}`);
+                                return null;
+                            });
+            if (!channel) {
+                console.error(`[CHANNEL ERROR] Channel ${r.channel_id} not found, skipping.`);
+                continue;
+            }
 
             const container = createContainer(item.title, imgUrl, shortBody);
             container.addActionRowComponents(
@@ -129,9 +135,38 @@ async function sendToAllChannels(client, item) {
             await channel.send({
                 flags: MessageFlags.IsComponentsV2,
                 components: [container]
-            }).catch(() => {});
+            }).catch((err) => console.error(`[SEND ERROR] Channel ${r.channel_id}: ${err.message}`));
         }
     });
+}
+
+async function sendLatestNews(client) {
+    if (!fetch) return;
+
+    console.log(`[STARTUP] Sending latest news...`);
+
+    for (const url of RSS_SOURCES) {
+        try {
+            const res = await fetch(url, {
+                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+            });
+            if (!res.ok) continue;
+
+            const rawBody = await res.text();
+            if (!rawBody.trim().startsWith('<')) continue;
+
+            const feed = await parser.parseString(rawBody.trim());
+            if (!feed.items?.length) continue;
+
+            // Always send the latest article
+            const latest = feed.items[0];
+            console.log(`[STARTUP] Sending: ${latest.title}`);
+            await sendToAllChannels(client, latest);
+            break;
+        } catch (err) {
+            console.error(`[STARTUP ERROR] ${err.message}`);
+        }
+    }
 }
 
 async function broadcastNews(client, markOnly = false) {
@@ -208,4 +243,4 @@ function createPaginationRow(newsId, currentPage, totalPages) {
     return row;
 }
 
-module.exports = { createContainer, broadcastNews, createPaginationRow, cleanText, extractNewsImage, db };
+module.exports = { createContainer, broadcastNews, sendLatestNews, createPaginationRow, cleanText, extractNewsImage, db };

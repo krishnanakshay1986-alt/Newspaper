@@ -8,7 +8,7 @@ const keep_alive = require('./Service/keep_alive.js');
 const { db, init: initDb } = require('./Database/sqlite');
 const { loadCommands } = require('./Handlers/commandHandler');
 const { loadEvents } = require('./Handlers/eventHandler');
-const { broadcastNews } = require('./Service/News');
+const { broadcastNews, sendLatestNews } = require('./Service/News');
 
 const client = new Client({
     intents: [
@@ -33,10 +33,10 @@ const client = new Client({
             db.run("DELETE FROM news_articles WHERE created_at < ?", [expiry]);
         }, 12 * 60 * 60 * 1000);
 
-        // On startup: send latest news immediately
+        // On startup: always send the latest article immediately
         setTimeout(async () => {
-            await broadcastNews(client, false);
-            console.log("[SYSTEM] Initial news sent. Next broadcast in 15 minutes.");
+            await sendLatestNews(client);
+            console.log("[SYSTEM] Startup news sent. Next broadcast in 15 minutes.");
         }, 5000);
 
         // Send news every 15 minutes
