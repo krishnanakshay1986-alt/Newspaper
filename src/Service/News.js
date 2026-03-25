@@ -260,8 +260,21 @@ async function sendLatestNews(client) {
             const articles = articleCache[category];
             if (!articles.length) continue;
 
-            // Always send the latest article on startup regardless of sent history
-            const latest = articles[0];
+            // Find the latest article not yet sent to this channel
+            let latest = null;
+            for (const item of articles) {
+                const alreadySent = await wasSentToChannel(row.channel_id, item.title);
+                if (!alreadySent) {
+                    latest = item;
+                    break;
+                }
+            }
+
+            if (!latest) {
+                console.log(`[STARTUP] No new ${category} articles for channel ${row.channel_id}`);
+                continue;
+            }
+
             console.log(`[STARTUP] Sending [${category}]: ${latest.title}`);
             await sendArticleToChannel(client, row.channel_id, latest, category);
         }
